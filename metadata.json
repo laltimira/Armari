@@ -1,0 +1,6 @@
+{
+  "name": "MY CAPSULE WARDROBE",
+  "description": "Assistent personal d'estilisme i armari càpsula nòrdic minimalista amb anàlisi d'imatges per IA multimodal, generador d'outfits complets i planificador setmanal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

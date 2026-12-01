@@ -1,0 +1,781 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId && isValidId(userId);
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidRuleMapList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidWeightNumber(val) {
+      return val is number && val >= 0 && val <= 1;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'displayName', 'photoUrl', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 320 &&
+        isValidOptionalString(data, 'displayName', 120) &&
+        isValidOptionalString(data, 'photoUrl', 1000) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'predominantStyle', 'favoriteColors', 'avoidedColors',
+          'preferredGarments', 'preferredSilhouettes', 'preferredSeasons',
+          'budgetLevel', 'favoriteStores', 'clothingSize', 'shoeSize',
+          'footwearPrefs', 'bagAndAccessoryPrefs', 'language',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'predominantStyle', 'exploreStyles', 'customStyles',
+          'favoriteColors', 'avoidedColors',
+          'preferredGarments', 'preferredSilhouettes', 'preferredSeasons',
+          'budgetLevel', 'favoriteStores', 'clothingSize', 'shoeSize',
+          'footwearPrefs', 'bagAndAccessoryPrefs', 'language',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.predominantStyle is string && data.predominantStyle.size() <= 200 &&
+        (!('exploreStyles' in data) || isValidStringList(data.exploreStyles, 20)) &&
+        (!('customStyles' in data) || isValidStringList(data.customStyles, 20)) &&
+        isValidStringList(data.favoriteColors, 50) &&
+        isValidStringList(data.avoidedColors, 50) &&
+        isValidStringList(data.preferredGarments, 50) &&
+        isValidStringList(data.preferredSilhouettes, 50) &&
+        isValidStringList(data.preferredSeasons, 10) &&
+        data.budgetLevel is string && data.budgetLevel.size() <= 200 &&
+        isValidStringList(data.favoriteStores, 50) &&
+        data.clothingSize is string && data.clothingSize.size() <= 60 &&
+        data.shoeSize is string && data.shoeSize.size() <= 60 &&
+        data.footwearPrefs is string && data.footwearPrefs.size() <= 500 &&
+        data.bagAndAccessoryPrefs is string && data.bagAndAccessoryPrefs.size() <= 500 &&
+        data.language in ['es', 'ca'] &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidReferenceWardrobe(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'baseStyleHeadline', 'customStyles', 'customOccasions',
+          'entries', 'dismissedDuplicates', 'updatedAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'baseStyleHeadline', 'customStyles', 'customOccasions',
+          'entries', 'dismissedDuplicates', 'updatedAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.baseStyleHeadline is string && data.baseStyleHeadline.size() <= 240 &&
+        isValidStringList(data.customStyles, 30) &&
+        isValidStringList(data.customOccasions, 30) &&
+        isValidRuleMapList(data.entries, 100) &&
+        isValidRuleMapList(data.dismissedDuplicates, 200) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidRecommendationColorsMap(colors) {
+      return colors is map &&
+        colors.keys().hasAll([
+          'preferredColors', 'dislikedColors', 'colorPairRules',
+          'temperaturePref', 'contrastPref', 'monochromeVsMulticolor',
+          'saturationPref', 'luminosityPref', 'patternPref'
+        ]) &&
+        colors.keys().hasOnly([
+          'preferredColors', 'dislikedColors', 'colorPairRules',
+          'temperaturePref', 'contrastPref', 'monochromeVsMulticolor',
+          'saturationPref', 'luminosityPref', 'patternPref'
+        ]) &&
+        isValidRuleMapList(colors.preferredColors, 120) &&
+        isValidRuleMapList(colors.dislikedColors, 120) &&
+        isValidRuleMapList(colors.colorPairRules, 200) &&
+        colors.temperaturePref is string && colors.temperaturePref in ['warm', 'cool', 'neutral', 'any'] &&
+        colors.contrastPref is string && colors.contrastPref in ['soft', 'medium', 'bold', 'any'] &&
+        colors.monochromeVsMulticolor is string && colors.monochromeVsMulticolor in ['monochrome', 'multicolor', 'balanced', 'any'] &&
+        colors.saturationPref is string && colors.saturationPref in ['muted', 'medium', 'vivid', 'any'] &&
+        colors.luminosityPref is string && colors.luminosityPref in ['light', 'medium', 'dark', 'any'] &&
+        colors.patternPref is string && colors.patternPref in ['plain_dominant', 'balanced', 'patterned_friendly', 'any'];
+    }
+
+    function isValidRecommendationGarmentsMap(gs) {
+      return gs is map &&
+        gs.keys().hasAll([
+          'preferredGarmentTypes', 'dislikedGarmentTypes', 'dislikedGarmentIds',
+          'preferredSilhouettes', 'dislikedSilhouettes', 'preferredProportions',
+          'preferredCategoryPairings', 'rejectedCategoryPairings', 'rejectedGarmentPairings'
+        ]) &&
+        gs.keys().hasOnly([
+          'preferredGarmentTypes', 'dislikedGarmentTypes', 'dislikedGarmentIds',
+          'preferredSilhouettes', 'dislikedSilhouettes', 'preferredProportions',
+          'preferredCategoryPairings', 'rejectedCategoryPairings', 'rejectedGarmentPairings'
+        ]) &&
+        isValidRuleMapList(gs.preferredGarmentTypes, 120) &&
+        isValidRuleMapList(gs.dislikedGarmentTypes, 120) &&
+        isValidRuleMapList(gs.dislikedGarmentIds, 200) &&
+        isValidRuleMapList(gs.preferredSilhouettes, 120) &&
+        isValidRuleMapList(gs.dislikedSilhouettes, 120) &&
+        isValidRuleMapList(gs.preferredProportions, 80) &&
+        isValidRuleMapList(gs.preferredCategoryPairings, 150) &&
+        isValidRuleMapList(gs.rejectedCategoryPairings, 150) &&
+        isValidRuleMapList(gs.rejectedGarmentPairings, 200);
+    }
+
+    function isValidRecommendationStyleMap(so) {
+      return so is map &&
+        so.keys().hasAll(['preferredStyles', 'avoidedStyles', 'usualFormality']) &&
+        so.keys().hasOnly(['preferredStyles', 'avoidedStyles', 'usualFormality']) &&
+        isValidRuleMapList(so.preferredStyles, 80) &&
+        isValidRuleMapList(so.avoidedStyles, 80) &&
+        so.usualFormality is list &&
+        so.usualFormality.size() <= 4 &&
+        so.usualFormality.hasOnly(['Esportiu', 'Informal', 'Smart casual', 'Formal']);
+    }
+
+    function isValidScoringWeightsMap(w) {
+      return w is map &&
+        w.keys().hasAll([
+          'personalPreferences', 'personalColorHarmony', 'occasionAndStyleFit',
+          'silhouetteAndProportions', 'underusedGarmentRotation', 'proposalDiversity'
+        ]) &&
+        w.keys().hasOnly([
+          'personalPreferences', 'personalColorHarmony', 'occasionAndStyleFit',
+          'silhouetteAndProportions', 'underusedGarmentRotation', 'proposalDiversity'
+        ]) &&
+        isValidWeightNumber(w.personalPreferences) &&
+        isValidWeightNumber(w.personalColorHarmony) &&
+        isValidWeightNumber(w.occasionAndStyleFit) &&
+        isValidWeightNumber(w.silhouetteAndProportions) &&
+        isValidWeightNumber(w.underusedGarmentRotation) &&
+        isValidWeightNumber(w.proposalDiversity);
+    }
+
+    function isValidSilhouettePrefsMap(sp) {
+      return sp is map &&
+        sp.keys().hasOnly(['cutRatingsList', 'volumePairRules', 'fitNote']) &&
+        (!('cutRatingsList' in sp) || isValidRuleMapList(sp.cutRatingsList, 40)) &&
+        (!('volumePairRules' in sp) || isValidRuleMapList(sp.volumePairRules, 60)) &&
+        isValidOptionalString(sp, 'fitNote', 500);
+    }
+
+    function isValidFabricPrefsMap(fp) {
+      return fp is map &&
+        fp.keys().hasOnly(['textureRatingsList', 'materialNotes']) &&
+        (!('textureRatingsList' in fp) || isValidRuleMapList(fp.textureRatingsList, 40)) &&
+        isValidOptionalString(fp, 'materialNotes', 500);
+    }
+
+    function isValidLayeringPrefsMap(lp) {
+      return lp is map &&
+        lp.keys().hasOnly(['layerPreference', 'comboStyleRatingsList', 'allowSocksOverTights']) &&
+        (!('layerPreference' in lp) || lp.layerPreference in ['minimal_layers', 'balanced', 'rich_layering', 'any']) &&
+        (!('comboStyleRatingsList' in lp) || isValidRuleMapList(lp.comboStyleRatingsList, 40)) &&
+        (!('allowSocksOverTights' in lp) || lp.allowSocksOverTights is bool);
+    }
+
+    function isValidQuizStateMap(qs) {
+      return qs is map &&
+        qs.keys().hasOnly(['completedSteps', 'skippedSteps', 'currentStepIndex', 'moodboardIds', 'completedAt', 'updatedAt']) &&
+        (!('completedSteps' in qs) || isValidStringList(qs.completedSteps, 20)) &&
+        (!('skippedSteps' in qs) || isValidStringList(qs.skippedSteps, 20)) &&
+        (!('currentStepIndex' in qs) || (qs.currentStepIndex is number && qs.currentStepIndex >= 0 && qs.currentStepIndex <= 50)) &&
+        (!('moodboardIds' in qs) || isValidStringList(qs.moodboardIds, 30)) &&
+        isValidOptionalString(qs, 'completedAt', 64) &&
+        isValidOptionalString(qs, 'updatedAt', 64);
+    }
+
+    function isValidRecommendationProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'version', 'updatedAt', 'colors', 'garmentsAndSilhouettes',
+          'styleAndOccasion', 'occasionPrefsList', 'scoringWeights', 'rotationEntries',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'version', 'updatedAt', 'colors', 'garmentsAndSilhouettes',
+          'styleAndOccasion', 'occasionPrefsList', 'scoringWeights', 'rotationEntries',
+          'compatibilityMatrix', 'silhouettePrefs', 'fabricPrefs', 'layeringPrefs',
+          'quizState', 'manualRatingsList', 'customStyles',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.version is number && data.version >= 1 && data.version <= 100 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        isValidRecommendationColorsMap(data.colors) &&
+        isValidRecommendationGarmentsMap(data.garmentsAndSilhouettes) &&
+        isValidRecommendationStyleMap(data.styleAndOccasion) &&
+        isValidRuleMapList(data.occasionPrefsList, 15) &&
+        isValidScoringWeightsMap(data.scoringWeights) &&
+        isValidRuleMapList(data.rotationEntries, 400) &&
+        (!('compatibilityMatrix' in data) || isValidRuleMapList(data.compatibilityMatrix, 200)) &&
+        (!('silhouettePrefs' in data) || isValidSilhouettePrefsMap(data.silhouettePrefs)) &&
+        (!('fabricPrefs' in data) || isValidFabricPrefsMap(data.fabricPrefs)) &&
+        (!('layeringPrefs' in data) || isValidLayeringPrefsMap(data.layeringPrefs)) &&
+        (!('quizState' in data) || isValidQuizStateMap(data.quizState)) &&
+        (!('manualRatingsList' in data) || isValidRuleMapList(data.manualRatingsList, 300)) &&
+        (!('customStyles' in data) || isValidStringList(data.customStyles, 30)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidGarmentObjectiveTraits(ot) {
+      return ot is map &&
+        ot.keys().hasOnly([
+          'colorTemperature', 'undertone', 'luminosity', 'saturation',
+          'silhouette', 'volumeProportion', 'structureLevel', 'garmentWeight',
+          'primaryLayerRole', 'alternativeLayerRoles'
+        ]) &&
+        (!('colorTemperature' in ot) || ot.colorTemperature in ['warm', 'cool', 'neutral']) &&
+        (!('undertone' in ot) || ot.undertone in ['warm', 'cool', 'neutral']) &&
+        (!('luminosity' in ot) || ot.luminosity in ['light', 'medium', 'dark']) &&
+        (!('saturation' in ot) || ot.saturation in ['muted', 'medium', 'vivid']) &&
+        (!('silhouette' in ot) || ot.silhouette in ['fitted', 'straight', 'relaxed', 'oversize', 'structured', 'fluid']) &&
+        (!('volumeProportion' in ot) || ot.volumeProportion in ['slim', 'balanced', 'voluminous', 'cropped', 'longline']) &&
+        (!('structureLevel' in ot) || ot.structureLevel in ['unstructured', 'medium', 'structured']) &&
+        (!('garmentWeight' in ot) || ot.garmentWeight in ['light', 'medium', 'heavy']) &&
+        (!('primaryLayerRole' in ot) || ot.primaryLayerRole in ['first_layer', 'second_layer', 'third_layer']) &&
+        (!('alternativeLayerRoles' in ot) || (ot.alternativeLayerRoles is list && ot.alternativeLayerRoles.size() <= 3 && ot.alternativeLayerRoles.hasOnly(['first_layer', 'second_layer', 'third_layer'])));
+    }
+
+    function isValidGarmentPersonalPreference(pp) {
+      return pp is map &&
+        pp.keys().hasOnly(['scale', 'note', 'updatedAt']) &&
+        (!('scale' in pp) || (pp.scale is string && pp.scale in ['love', 'like', 'neutral', 'dislike', 'never', 'unknown'])) &&
+        isValidOptionalString(pp, 'note', 500) &&
+        isValidOptionalString(pp, 'updatedAt', 64);
+    }
+
+    function isValidGarmentCompatibility(gc) {
+      return gc is map &&
+        gc.keys().hasOnly([
+          'preferredPartnerColors', 'avoidedPartnerColors',
+          'compatibleCategories', 'incompatibleCategories',
+          'preferredPartnerIds', 'avoidedPartnerIds',
+          'allowDespiteGeneralRule', 'restrictionsNote', 'exceptions'
+        ]) &&
+        (!('preferredPartnerColors' in gc) || isValidStringList(gc.preferredPartnerColors, 30)) &&
+        (!('avoidedPartnerColors' in gc) || isValidStringList(gc.avoidedPartnerColors, 30)) &&
+        (!('compatibleCategories' in gc) || isValidStringList(gc.compatibleCategories, 30)) &&
+        (!('incompatibleCategories' in gc) || isValidStringList(gc.incompatibleCategories, 30)) &&
+        (!('preferredPartnerIds' in gc) || isValidStringList(gc.preferredPartnerIds, 40)) &&
+        (!('avoidedPartnerIds' in gc) || isValidStringList(gc.avoidedPartnerIds, 40)) &&
+        (!('allowDespiteGeneralRule' in gc) || gc.allowDespiteGeneralRule is bool) &&
+        isValidOptionalString(gc, 'restrictionsNote', 500) &&
+        (!('exceptions' in gc) || isValidRuleMapList(gc.exceptions, 20));
+    }
+
+    function isValidGarment(data, userId, garmentId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'category', 'subcategory', 'primaryColor',
+          'secondaryColors', 'pattern', 'material', 'style', 'season', 'status',
+          'tags', 'imageUrl', 'wearCount', 'createdAt', 'updatedAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'category', 'subcategory', 'primaryColor',
+          'secondaryColors', 'pattern', 'material', 'style', 'season',
+          'occasions', 'formality', 'status',
+          'condition', 'brand', 'price', 'acquisitionDate', 'notes',
+          'tags', 'imageUrl', 'wearCount', 'lastWornDate', 'createdAt', 'updatedAt',
+          'objectiveTraits', 'personalPreference', 'garmentCompatibility',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id is string && data.id == garmentId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.subcategory is string && data.subcategory.size() <= 60 &&
+        data.primaryColor is string && data.primaryColor.size() <= 80 &&
+        isValidStringList(data.secondaryColors, 20) &&
+        data.pattern is string && data.pattern.size() <= 80 &&
+        data.material is string && data.material.size() <= 120 &&
+        ((data.style is string && data.style.size() <= 160) || isValidStringList(data.style, 20)) &&
+        isValidStringList(data.season, 10) &&
+        (!('occasions' in data) || isValidStringList(data.occasions, 7)) &&
+        (!('formality' in data) || data.formality in ['Esportiu', 'Informal', 'Smart casual', 'Formal'] || (data.formality is list && data.formality.size() <= 4 && data.formality.hasOnly(['Esportiu', 'Informal', 'Smart casual', 'Formal']))) &&
+        data.status in ['owned', 'pending', 'archived', 'discarded'] &&
+        isValidOptionalString(data, 'condition', 60) &&
+        isValidOptionalString(data, 'brand', 120) &&
+        (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 1000000)) &&
+        isValidOptionalString(data, 'acquisitionDate', 40) &&
+        isValidOptionalString(data, 'notes', 2000) &&
+        isValidStringList(data.tags, 30) &&
+        data.imageUrl is string && data.imageUrl.size() <= 950000 &&
+        data.wearCount is number && data.wearCount >= 0 && data.wearCount <= 100000 &&
+        isValidOptionalString(data, 'lastWornDate', 40) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        (!('objectiveTraits' in data) || isValidGarmentObjectiveTraits(data.objectiveTraits)) &&
+        (!('personalPreference' in data) || isValidGarmentPersonalPreference(data.personalPreference)) &&
+        (!('garmentCompatibility' in data) || isValidGarmentCompatibility(data.garmentCompatibility)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidOutfit(data, userId, outfitId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'footwearId', 'bagId', 'accessoryIds',
+          'rating', 'favorite', 'season', 'style', 'wearCount', 'createdAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'topId', 'bottomId', 'onePieceId', 'midLayerId', 'outerwearId',
+          'footwearId', 'bagId', 'accessoryIds', 'rating', 'feedback', 'favorite',
+          'season', 'style', 'occasion', 'notes', 'harmonyReason', 'source', 'inspirationId',
+          'wearCount', 'lastWornDate', 'createdAt', 'referenceImage',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id is string && data.id == outfitId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        isValidOptionalString(data, 'topId', 128) &&
+        isValidOptionalString(data, 'bottomId', 128) &&
+        isValidOptionalString(data, 'onePieceId', 128) &&
+        isValidOptionalString(data, 'midLayerId', 128) &&
+        isValidOptionalString(data, 'outerwearId', 128) &&
+        data.footwearId is string && data.footwearId.size() <= 128 &&
+        data.bagId is string && data.bagId.size() <= 128 &&
+        isValidStringList(data.accessoryIds, 20) &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        (!('feedback' in data) || data.feedback in ['like', 'love', 'dislike']) &&
+        data.favorite is bool &&
+        isValidStringList(data.season, 10) &&
+        data.style is string && data.style.size() <= 120 &&
+        isValidOptionalString(data, 'occasion', 60) &&
+        isValidOptionalString(data, 'notes', 3000) &&
+        isValidOptionalString(data, 'harmonyReason', 2000) &&
+        isValidOptionalString(data, 'source', 40) &&
+        isValidOptionalString(data, 'inspirationId', 128) &&
+        data.wearCount is number && data.wearCount >= 0 && data.wearCount <= 100000 &&
+        isValidOptionalString(data, 'lastWornDate', 40) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidOptionalString(data, 'referenceImage', 950000) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidProposedOutfit(data, userId, proposalId) {
+      return data.keys().hasAll([
+          'tempId', 'ownerId', 'title', 'accessoryIds', 'stylingNote',
+          'harmonyReason', 'style', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tempId', 'ownerId', 'title', 'topId', 'bottomId', 'onePieceId', 'midLayerId', 'outerwearId',
+          'footwearId', 'bagId', 'accessoryIds', 'stylingNote', 'harmonyReason',
+          'style', 'season', 'occasion', 'feedback',
+          'anchorGarmentIds', 'highlightReason', 'creativityLevel',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.tempId is string && data.tempId == proposalId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'topId', 128) &&
+        isValidOptionalString(data, 'bottomId', 128) &&
+        isValidOptionalString(data, 'onePieceId', 128) &&
+        isValidOptionalString(data, 'midLayerId', 128) &&
+        isValidOptionalString(data, 'outerwearId', 128) &&
+        isValidOptionalString(data, 'footwearId', 128) &&
+        isValidOptionalString(data, 'bagId', 128) &&
+        isValidStringList(data.accessoryIds, 20) &&
+        data.stylingNote is string && data.stylingNote.size() <= 3000 &&
+        data.harmonyReason is string && data.harmonyReason.size() <= 2000 &&
+        data.style is string && data.style.size() <= 120 &&
+        (!('season' in data) || isValidStringList(data.season, 10)) &&
+        isValidOptionalString(data, 'occasion', 60) &&
+        (!('feedback' in data) || data.feedback in ['like', 'love', 'dislike']) &&
+        (!('anchorGarmentIds' in data) || isValidStringList(data.anchorGarmentIds, 10)) &&
+        isValidOptionalString(data, 'highlightReason', 500) &&
+        (!('creativityLevel' in data) || data.creativityLevel in ['safe', 'balanced', 'exploratory']) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidDislikedProposal(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'exactSignature', 'coreSignature', 'title', 'createdAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'exactSignature', 'coreSignature', 'title', 'createdAt',
+          'rejectionCount', 'lastRejectedAt',
+          'reasons', 'note', 'occasion', 'style', 'seasons', 'itemIds',
+          'problematicGarmentIds', 'colorPairs', 'subcategoryPairs', 'summaryRule',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.exactSignature is string && data.exactSignature.size() <= 512 &&
+        data.coreSignature is string && data.coreSignature.size() <= 512 &&
+        data.title is string && data.title.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('rejectionCount' in data) || (data.rejectionCount is number && data.rejectionCount >= 1 && data.rejectionCount <= 1000)) &&
+        isValidOptionalString(data, 'lastRejectedAt', 64) &&
+        (!('reasons' in data) || isValidStringList(data.reasons, 10)) &&
+        isValidOptionalString(data, 'note', 1000) &&
+        isValidOptionalString(data, 'occasion', 60) &&
+        isValidOptionalString(data, 'style', 120) &&
+        (!('seasons' in data) || isValidStringList(data.seasons, 10)) &&
+        (!('itemIds' in data) || isValidStringList(data.itemIds, 20)) &&
+        (!('problematicGarmentIds' in data) || isValidStringList(data.problematicGarmentIds, 20)) &&
+        (!('colorPairs' in data) || isValidStringList(data.colorPairs, 30)) &&
+        (!('subcategoryPairs' in data) || isValidStringList(data.subcategoryPairs, 30)) &&
+        isValidOptionalString(data, 'summaryRule', 500) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidShoppingItem(data, userId, itemId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'category', 'subcategory', 'recommendedColor',
+          'cutsAndFeatures', 'priority', 'unlockedCombosCount', 'source', 'createdAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'category', 'subcategory', 'recommendedColor',
+          'cutsAndFeatures', 'priority', 'maxBudget', 'unlockedCombosCount',
+          'whyNeeded', 'gapCovered', 'compatibleGarmentIds', 'ownedAlternativeId',
+          'ownedAlternativeNote', 'referenceImageUrl', 'notes', 'source',
+          'verifiedProduct', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id is string && data.id == itemId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.subcategory is string && data.subcategory.size() <= 60 &&
+        data.recommendedColor is string && data.recommendedColor.size() <= 100 &&
+        data.cutsAndFeatures is string && data.cutsAndFeatures.size() <= 1000 &&
+        data.priority in ['high', 'medium', 'low'] &&
+        (!('maxBudget' in data) || (data.maxBudget is number && data.maxBudget >= 0 && data.maxBudget <= 1000000)) &&
+        data.unlockedCombosCount is number && data.unlockedCombosCount >= 0 && data.unlockedCombosCount <= 100000 &&
+        isValidOptionalString(data, 'whyNeeded', 1000) &&
+        isValidOptionalString(data, 'gapCovered', 500) &&
+        (!('compatibleGarmentIds' in data) || isValidStringList(data.compatibleGarmentIds, 30)) &&
+        isValidOptionalString(data, 'ownedAlternativeId', 128) &&
+        isValidOptionalString(data, 'ownedAlternativeNote', 500) &&
+        isValidOptionalString(data, 'referenceImageUrl', 950000) &&
+        isValidOptionalString(data, 'notes', 2000) &&
+        data.source is string && data.source.size() <= 40 &&
+        (!('verifiedProduct' in data) || data.verifiedProduct is map) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidInspiration(data, userId, inspirationId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'imageUrl', 'aestheticStyle', 'stylingRule',
+          'compatibilityScore', 'deconstructedPieces', 'missingPiecesShopping',
+          'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'imageUrl', 'aestheticStyle', 'stylingRule',
+          'compatibilityScore', 'detectedOutfitsCount', 'deconstructedPieces',
+          'missingPiecesShopping', 'adaptedOutfits', 'createdAt',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id is string && data.id == inspirationId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.imageUrl is string && data.imageUrl.size() <= 950000 &&
+        data.aestheticStyle is string && data.aestheticStyle.size() <= 200 &&
+        data.stylingRule is string && data.stylingRule.size() <= 1000 &&
+        data.compatibilityScore is number && data.compatibilityScore >= 0 && data.compatibilityScore <= 100 &&
+        (!('detectedOutfitsCount' in data) || (data.detectedOutfitsCount is number && data.detectedOutfitsCount >= 0 && data.detectedOutfitsCount <= 20)) &&
+        data.deconstructedPieces is list && data.deconstructedPieces.size() <= 40 &&
+        data.missingPiecesShopping is list && data.missingPiecesShopping.size() <= 30 &&
+        (!('adaptedOutfits' in data) || (data.adaptedOutfits is list && data.adaptedOutfits.size() <= 20)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidTryOn(data, userId, tryOnId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'userPhotoUrl', 'outfitId', 'outfitName',
+          'stylingOptions', 'fitAssessment', 'proportionNotes', 'stylingTips',
+          'isAiAnalysis', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'userPhotoUrl', 'outfitId', 'outfitName',
+          'stylingOptions', 'fitAssessment', 'proportionNotes', 'stylingTips',
+          'isAiAnalysis', 'createdAt', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        data.id is string && data.id == tryOnId &&
+        data.ownerId is string && data.ownerId == userId &&
+        data.userPhotoUrl is string && data.userPhotoUrl.size() <= 950000 &&
+        data.outfitId is string && data.outfitId.size() <= 128 &&
+        data.outfitName is string && data.outfitName.size() <= 240 &&
+        data.stylingOptions is map &&
+        data.fitAssessment is string && data.fitAssessment.size() <= 3000 &&
+        data.proportionNotes is string && data.proportionNotes.size() <= 3000 &&
+        isValidStringList(data.stylingTips, 20) &&
+        data.isAiAnalysis is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    // --- Collection Rules (Master Gate + Owner Isolation) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().serverCreatedAt == request.time &&
+        incoming().serverUpdatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        incoming().serverUpdatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoUrl', 'serverUpdatedAt']);
+      allow delete: if isOwner(userId);
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId) && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(settingId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          ((settingId == 'preferences' && isValidPreferences(incoming(), userId)) ||
+           (settingId == 'reference_wardrobe' && isValidReferenceWardrobe(incoming(), userId)) ||
+           (settingId == 'recommendation_profile' && isValidRecommendationProfile(incoming(), userId))) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(settingId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          ((settingId == 'preferences' &&
+            isValidPreferences(incoming(), userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'predominantStyle', 'exploreStyles', 'customStyles',
+              'favoriteColors', 'avoidedColors', 'preferredGarments',
+              'preferredSilhouettes', 'preferredSeasons', 'budgetLevel', 'favoriteStores',
+              'clothingSize', 'shoeSize', 'footwearPrefs', 'bagAndAccessoryPrefs',
+              'language', 'serverUpdatedAt'
+            ])) ||
+           (settingId == 'reference_wardrobe' &&
+            isValidReferenceWardrobe(incoming(), userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'baseStyleHeadline', 'customStyles', 'customOccasions',
+              'entries', 'dismissedDuplicates', 'updatedAt', 'serverUpdatedAt'
+            ])) ||
+           (settingId == 'recommendation_profile' &&
+            isValidRecommendationProfile(incoming(), userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'version', 'updatedAt', 'colors', 'garmentsAndSilhouettes',
+              'styleAndOccasion', 'occasionPrefsList', 'scoringWeights',
+              'rotationEntries', 'compatibilityMatrix', 'silhouettePrefs',
+              'fabricPrefs', 'layeringPrefs', 'quizState', 'manualRatingsList',
+              'customStyles', 'serverUpdatedAt'
+            ])));
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /garments/{garmentId} {
+        allow get: if isOwner(userId) && isValidId(garmentId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(garmentId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidGarment(incoming(), userId, garmentId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(garmentId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidGarment(incoming(), userId, garmentId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'subcategory', 'primaryColor', 'secondaryColors',
+            'pattern', 'material', 'style', 'season', 'occasions', 'formality',
+            'status', 'condition', 'brand',
+            'price', 'acquisitionDate', 'notes', 'tags', 'imageUrl', 'wearCount',
+            'lastWornDate', 'updatedAt',
+            'objectiveTraits', 'personalPreference', 'garmentCompatibility',
+            'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(garmentId);
+      }
+
+      match /outfits/{outfitId} {
+        allow get: if isOwner(userId) && isValidId(outfitId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(outfitId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidOutfit(incoming(), userId, outfitId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(outfitId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidOutfit(incoming(), userId, outfitId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'topId', 'bottomId', 'onePieceId', 'midLayerId', 'outerwearId', 'footwearId',
+            'bagId', 'accessoryIds', 'rating', 'feedback', 'favorite', 'season',
+            'style', 'occasion', 'notes', 'harmonyReason', 'source', 'inspirationId',
+            'wearCount', 'lastWornDate', 'referenceImage', 'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(outfitId);
+      }
+
+      match /proposed_outfits/{proposalId} {
+        allow get: if isOwner(userId) && isValidId(proposalId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(proposalId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidProposedOutfit(incoming(), userId, proposalId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(proposalId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidProposedOutfit(incoming(), userId, proposalId) &&
+          incoming().tempId == existing().tempId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'topId', 'bottomId', 'onePieceId', 'midLayerId', 'outerwearId', 'footwearId',
+            'bagId', 'accessoryIds', 'stylingNote', 'harmonyReason', 'style',
+            'season', 'occasion', 'feedback',
+            'anchorGarmentIds', 'highlightReason', 'creativityLevel',
+            'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(proposalId);
+      }
+
+      match /disliked_proposals/{dislikedId} {
+        allow get: if isOwner(userId) && isValidId(dislikedId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(dislikedId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidDislikedProposal(incoming(), userId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(dislikedId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidDislikedProposal(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'rejectionCount', 'lastRejectedAt', 'reasons', 'note', 'occasion', 'style', 'seasons',
+            'itemIds', 'problematicGarmentIds', 'colorPairs', 'subcategoryPairs',
+            'summaryRule', 'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(dislikedId);
+      }
+
+      match /shopping_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidShoppingItem(incoming(), userId, itemId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidShoppingItem(incoming(), userId, itemId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'subcategory', 'recommendedColor', 'cutsAndFeatures',
+            'priority', 'maxBudget', 'unlockedCombosCount', 'whyNeeded', 'gapCovered',
+            'compatibleGarmentIds', 'ownedAlternativeId', 'ownedAlternativeNote',
+            'referenceImageUrl', 'notes', 'source', 'verifiedProduct', 'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /inspirations/{inspirationId} {
+        allow get: if isOwner(userId) && isValidId(inspirationId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(inspirationId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidInspiration(incoming(), userId, inspirationId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(inspirationId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidInspiration(incoming(), userId, inspirationId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'imageUrl', 'aestheticStyle', 'stylingRule', 'compatibilityScore',
+            'detectedOutfitsCount', 'deconstructedPieces', 'missingPiecesShopping',
+            'adaptedOutfits', 'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(inspirationId);
+      }
+
+      match /tryon_history/{tryOnId} {
+        allow get: if isOwner(userId) && isValidId(tryOnId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(tryOnId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidTryOn(incoming(), userId, tryOnId) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(tryOnId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidTryOn(incoming(), userId, tryOnId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'userPhotoUrl', 'outfitId', 'outfitName', 'stylingOptions',
+            'fitAssessment', 'proportionNotes', 'stylingTips', 'serverUpdatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(tryOnId);
+      }
+    }
+  }
+}
